@@ -1,0 +1,50 @@
+# ResolveAI - full local stack (all free / open source)
+#   docker compose up -d --build
+#   Support desk http://localhost:7860 | API http://localhost:8000/docs | Phoenix traces http://localhost:6006
+# LLMs: by default the API uses Ollama on your HOST (fast, GPU/Metal). Without host Ollama:
+#   docker compose --profile ollama up -d   and set DOCKER_OLLAMA_URL=http://ollama:11434 in .env
+
+services:
+  api:
+    build: { context: ., dockerfile: docker/Dockerfile.api }
+    env_file: [{ path: .env, required: false }]
+    environment:
+      # Separate variable on purpose: .env's RESOLVE_OLLAMA_URL=localhost is right for local runs but
+      # wrong inside a container (localhost = the container itself).
+      RESOLVE_OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
+      RESOLVE_PHOENIX_ENDPOINT: http://phoenix:6006/v1/traces
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["8000:8000"]
+    volumes: ["resolve-storage:/app/storage"]
+    depends_on: [phoenix]
+    restart: unless-stopped
+
+  ui:
+    build: { context: ., dockerfile: docker/Dockerfile.ui }
+    environment:
+      RESOLVE_API_URL: http://api:8000
+      RESOLVE_API_KEY: ${RESOLVE_API_KEY:-}
+      RESOLVE_PHOENIX_UI_URL: http://localhost:6006
+    ports: ["7860:7860"]
+    depends_on: [api]
+    restart: unless-stopped
+
+  phoenix:
+    # Arize Phoenix: open-source LLM tracing UI + OTLP collector (traces kept in a volume)
+    image: arizephoenix/phoenix:version-20.18.0-nonroot
+    environment:
+      PHOENIX_WORKING_DIR: /home/nonroot/phoenix  # the image runs as uid 65532 and owns /home/nonroot
+    ports: ["6006:6006"]
+    volumes: ["phoenix-data:/home/nonroot"]
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.9.0
+    profiles: ["ollama"]
+    ports: ["11434:11434"]
+    volumes: ["ollama-models:/root/.ollama"]
+
+volumes:
+  resolve-storage:
+  phoenix-data:
+  ollama-models:

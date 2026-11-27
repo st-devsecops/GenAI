@@ -1,0 +1,32 @@
+# ResolveAI runtime - all free & open source. Versions tested together (see docs).
+# Agents
+langgraph==1.2.15
+langgraph-checkpoint-sqlite==3.1.2
+langchain-core==1.6.10
+langchain-ollama==1.1.0
+langchain-groq==1.1.3
+crewai[litellm]==1.9.3
+# MCP: crewai pins mcp 1.23.x; adapters 0.3+ need mcp 2.x -> keep 0.2.2
+mcp==1.23.3
+langchain-mcp-adapters==0.2.2
+# Retrieval (crewai pins chromadb 1.1.x)
+chromadb==1.1.1
+rank-bm25==0.2.2
+fastembed==0.9.0  # CPU embeddings for free cloud hosting (Groq has no embeddings API)
+# ML (Module 2 models used as agent tools)
+scikit-learn==1.9.1
+joblib==1.6.0
+numpy>=1.26,<3
+# Service
+fastapi==0.141.1
+uvicorn[standard]==0.54.0
+pydantic==2.11.10
+pydantic-settings==2.10.1
+httpx==0.28.1
+python-multipart==0.0.32
+prometheus-client==0.26.0  # /metrics endpoint (Kubernetes-standard scrape target)
+# Command line (python -m resolveai ...)
+typer==0.27.3
+rich==14.3.4
+# Tracing: OpenTelemetry spans (SDK + OTLP exporter come with crewai, pinned to 1.34) -> Arize Phoenix
+openinference-instrumentation-langchain==0.1.79

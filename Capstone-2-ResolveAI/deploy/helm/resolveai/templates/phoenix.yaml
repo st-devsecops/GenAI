@@ -1,0 +1,54 @@
+{{- if .Values.phoenix.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: phoenix-data
+  labels: {{- include "resolveai.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: {{ .Values.phoenix.storage }} } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: phoenix
+  labels: {{- include "resolveai.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: phoenix } }
+  template:
+    metadata: { labels: { app: phoenix } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532 }
+      # A Service named "phoenix" makes Kubernetes inject PHOENIX_PORT=tcp://... which Phoenix rejects:
+      # no service-link variables, and the port set explicitly.
+      enableServiceLinks: false
+      containers:
+        - name: phoenix
+          image: {{ .Values.phoenix.image }}
+          env:
+            - { name: PHOENIX_WORKING_DIR, value: /data }
+            - { name: PHOENIX_PORT, value: "6006" }
+          ports: [{ containerPort: 6006 }]
+          readinessProbe:
+            httpGet: { path: /healthz, port: 6006 }
+            periodSeconds: 10
+            timeoutSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 2Gi }  # 1Gi was OOMKilled while ingesting agent traces
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: phoenix-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: phoenix
+  labels: {{- include "resolveai.labels" . | nindent 4 }}
+spec:
+  selector: { app: phoenix }
+  ports: [{ port: 6006, targetPort: 6006 }]
+{{- end }}

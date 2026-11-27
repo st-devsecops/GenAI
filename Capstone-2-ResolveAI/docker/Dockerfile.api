@@ -1,0 +1,25 @@
+# ---- build stage: dependencies in a venv ----
+FROM python:3.12-slim AS builder
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# ---- runtime stage: small, non-root ----
+FROM python:3.12-slim
+RUN useradd --create-home --uid 10001 resolve
+WORKDIR /app
+COPY --from=builder /opt/venv /opt/venv
+# CrewAI's own telemetry is switched off; our OpenTelemetry spans go only to RESOLVE_PHOENIX_ENDPOINT (if set).
+ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 \
+    CREWAI_TELEMETRY_OPT_OUT=true CREWAI_TRACING_ENABLED=false \
+    HOME=/home/resolve
+COPY resolveai ./resolveai
+COPY knowledge ./knowledge
+COPY evaluation ./evaluation
+COPY docker/entrypoint.sh ./entrypoint.sh
+RUN mkdir -p /app/storage && chown -R resolve:resolve /app
+USER resolve
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+ENTRYPOINT ["./entrypoint.sh"]

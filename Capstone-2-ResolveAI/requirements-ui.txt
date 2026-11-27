@@ -1,0 +1,3 @@
+# Support-desk UI only (the UI container installs just this file)
+gradio==5.50.0
+httpx==0.28.1

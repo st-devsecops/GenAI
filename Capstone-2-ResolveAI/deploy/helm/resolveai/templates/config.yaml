@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: resolve-config
+  labels: {{- include "resolveai.labels" . | nindent 4 }}
+data:
+  RESOLVE_OLLAMA_URL: {{ include "resolveai.ollamaUrl" . | quote }}
+  RESOLVE_SMALL_PROVIDER: {{ .Values.models.smallProvider | quote }}
+  RESOLVE_SMALL_MODEL: {{ .Values.models.small | quote }}
+  RESOLVE_STRONG_PROVIDER: {{ .Values.models.strongProvider | quote }}
+  RESOLVE_STRONG_MODEL: {{ .Values.models.strong | quote }}
+  RESOLVE_EMBED_PROVIDER: {{ .Values.models.embedProvider | quote }}
+  RESOLVE_EMBED_MODEL: {{ .Values.models.embedding | quote }}
+  RESOLVE_REFUND_AUTO_APPROVE_LIMIT: {{ .Values.business.refundAutoApproveLimit | quote }}
+  RESOLVE_CHURN_RISK_THRESHOLD: {{ .Values.business.churnRiskThreshold | quote }}
+  {{- if .Values.phoenix.enabled }}
+  RESOLVE_PHOENIX_ENDPOINT: "http://phoenix:6006/v1/traces"
+  {{- end }}
+  CREWAI_TELEMETRY_OPT_OUT: "true"
+  CREWAI_TRACING_ENABLED: "false"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: resolve-secrets
+  labels: {{- include "resolveai.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  RESOLVE_API_KEY: {{ .Values.secrets.apiKey | quote }}
+  RESOLVE_GROQ_API_KEY: {{ .Values.secrets.groqApiKey | quote }}

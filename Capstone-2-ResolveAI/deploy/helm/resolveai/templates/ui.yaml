@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resolve-ui
+  labels: {{- include "resolveai.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.ui.autoscaling.minReplicas }}
+  selector:
+    matchLabels:
+      app: resolve-ui
+  template:
+    metadata:
+      labels:
+        app: resolve-ui
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: ui
+          image: {{ .Values.ui.image }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 7860
+              protocol: TCP
+          env:
+            - name: RESOLVE_API_URL
+              value: http://resolve-api:8000
+            - name: RESOLVE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: resolve-secrets
+                  key: RESOLVE_API_KEY
+            {{- if .Values.phoenix.enabled }}
+            - name: RESOLVE_PHOENIX_UI_URL
+              value: http://localhost:6006
+            {{- end }}
+          resources: {{- toYaml .Values.ui.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: resolve-ui
+  labels: {{- include "resolveai.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.ui.service.type }}
+  selector:
+    app: resolve-ui
+  ports:
+    - name: http
+      port: 7860
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: resolve-ui
+  labels: {{- include "resolveai.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: resolve-ui
+  minReplicas: {{ .Values.ui.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.ui.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.ui.autoscaling.targetCPU }}

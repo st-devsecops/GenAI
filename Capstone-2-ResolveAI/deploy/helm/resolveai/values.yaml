@@ -1,0 +1,53 @@
+# ResolveAI Helm values. Override per environment:  helm upgrade --install resolveai deploy/helm/resolveai -f my-values.yaml
+
+models:
+  small: llama3.2
+  # In-cluster default is llama3.2 for both tiers: llama3.1:8b (5.6 GB loaded) next to the API, desk and Phoenix
+  # pushes an 8 GB minikube node into memory pressure and evictions. On a bigger node: --set models.strong=llama3.1:8b
+  strong: llama3.2
+  embedding: nomic-embed-text
+  # Groq API instead of in-cluster Ollama: ollama.enabled=false, providers "groq", embedProvider "fastembed"
+  # and secrets.groqApiKey
+  smallProvider: ollama
+  strongProvider: ollama
+  embedProvider: ollama
+
+business:
+  refundAutoApproveLimit: "5000"
+  churnRiskThreshold: "0.6"
+
+secrets:
+  apiKey: change-me        # X-API-Key the UI uses to call the API
+  groqApiKey: ""
+
+api:
+  image: standev001/genai:resolveai-api-1.0.0
+  # SQLite (orders, checkpoints) + embedded Chroma are single-writer -> exactly one replica, Recreate strategy.
+  storage: 2Gi
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { cpu: "2", memory: 2Gi }
+
+ui:
+  image: standev001/genai:resolveai-ui-1.0.0
+  service:
+    type: ClusterIP
+  autoscaling: { minReplicas: 1, maxReplicas: 3, targetCPU: 70 }
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+ollama:
+  enabled: true
+  image: ollama/ollama:0.9.0
+  storage: 15Gi
+  resources:
+    # Request = what the scheduler reserves. 6Gi left no room on `minikube start --memory 8g` (pod stayed Pending);
+    # llama3.2 needs ~3 GB. The limit still lets a bigger model use free memory.
+    requests: { cpu: "2", memory: 3Gi }
+    limits: { memory: 10Gi }
+
+phoenix:
+  enabled: true
+  image: arizephoenix/phoenix:version-20.18.0-nonroot
+  storage: 2Gi

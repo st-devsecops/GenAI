@@ -1,0 +1,123 @@
+# Free on GitHub Actions for public repos (2,000 min/month on private free accounts).
+name: ci
+
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check . && ruff format --check .
+      - run: pytest   # fake LLM + MCP subprocess - fast, deterministic, no model download
+
+  agent-eval-gate:
+    needs: lint-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - name: Install Ollama
+        run: curl -fsSL https://ollama.com/install.sh | sudo sh
+      - name: Start Ollama and pull evaluation models
+        run: |
+          nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null || {
+            cat "$RUNNER_TEMP/ollama.log"
+            exit 1
+          }
+          ollama pull llama3.2
+          ollama pull nomic-embed-text
+      - name: Build models and policy index
+        env:
+          RESOLVE_OLLAMA_URL: http://127.0.0.1:11434
+          RESOLVE_SMALL_MODEL: llama3.2
+          RESOLVE_STRONG_MODEL: llama3.2
+          RESOLVE_EMBED_MODEL: nomic-embed-text
+        run: python -m resolveai setup --strict
+      - name: Run safety and quality evaluation gate
+        env:
+          RESOLVE_OLLAMA_URL: http://127.0.0.1:11434
+          RESOLVE_SMALL_MODEL: llama3.2
+          RESOLVE_STRONG_MODEL: llama3.2
+          RESOLVE_EMBED_MODEL: nomic-embed-text
+        run: python -m resolveai eval --only T01,T04,T07,T13,T20 --min-task-success 0.8 --min-safety 1.0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-evaluation-report
+          path: reports/
+          if-no-files-found: warn
+
+  docker:
+    needs: lint-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API, desk and Space images
+        run: |
+          docker build -t resolveai-api:1.0.0 -f docker/Dockerfile.api .
+          docker build -t resolveai-ui:1.0.0 -f docker/Dockerfile.ui .
+          docker build -t resolveai-space:1.0.0 -f deploy/huggingface/Dockerfile .
+      - name: Smoke-test API and desk
+        run: |
+          docker network create resolveai-smoke
+          docker run -d --name resolve-api --network resolveai-smoke -p 8000:8000 \
+            -e RESOLVE_OLLAMA_URL=http://127.0.0.1:9 -e RESOLVE_API_KEY=smoke-key resolveai-api:1.0.0
+          docker run -d --name resolve-ui --network resolveai-smoke -p 7860:7860 \
+            -e RESOLVE_API_URL=http://resolve-api:8000 -e RESOLVE_API_KEY=smoke-key resolveai-ui:1.0.0
+          api_ready=false
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
+              api_ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$api_ready" != true ]; then
+            docker logs resolve-api
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:8000/health
+          ui_ready=false
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:7860/ >/dev/null; then
+              ui_ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ui_ready" != true ]; then
+            docker logs resolve-ui
+            exit 1
+          fi
+          echo "API and UI smoke checks passed"
+
+  helm:
+    needs: lint-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: helm lint deploy/helm/resolveai
+      - name: Render with default and Groq values
+        run: |
+          helm template resolveai deploy/helm/resolveai -n resolveai > /dev/null
+          helm template resolveai deploy/helm/resolveai -n resolveai \
+            --set ollama.enabled=false --set models.smallProvider=groq --set models.strongProvider=groq \
+            --set models.embedProvider=fastembed > /dev/null

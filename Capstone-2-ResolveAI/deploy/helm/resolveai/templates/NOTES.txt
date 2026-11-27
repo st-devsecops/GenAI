@@ -1,0 +1,11 @@
+ResolveAI is installed in namespace {{ .Release.Namespace }}.
+
+{{- if .Values.ollama.enabled }}
+1. Pull the models once (they persist on the ollama-models volume):
+   kubectl -n {{ .Release.Namespace }} exec deploy/ollama -- sh -c "ollama pull {{ .Values.models.small }} && ollama pull {{ .Values.models.strong }} && ollama pull {{ .Values.models.embedding }}"
+   kubectl -n {{ .Release.Namespace }} rollout restart deploy/resolve-api    # re-runs setup -> indexes the policies
+{{- end }}
+2. Support desk:  kubectl -n {{ .Release.Namespace }} port-forward svc/resolve-ui 7860:7860   -> http://localhost:7860
+{{- if .Values.phoenix.enabled }}
+3. Traces:        kubectl -n {{ .Release.Namespace }} port-forward svc/phoenix 6006:6006      -> http://localhost:6006
+{{- end }}

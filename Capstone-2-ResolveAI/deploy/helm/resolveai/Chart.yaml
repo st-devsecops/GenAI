@@ -1,0 +1,6 @@
+apiVersion: v2
+name: resolveai
+description: ResolveAI - multi-agent customer resolution (LangGraph + CrewAI) with Ollama, Gradio and Phoenix
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
